@@ -190,6 +190,13 @@ try {
   check('plan keeps analyze/bridge/refresh/profile/map', ['analyze', 'bridge', 'refresh', 'profile', 'map'].every((name) => Boolean(mcpTool(name))))
   check('bridge.json persisted the tier', JSON.parse(fs.readFileSync(path.join(installDir, 'bridge.json'), 'utf8')).preset === 'plan')
 
+  const hot = await registry.get('ra_surface').execute({ surface: 'hot' })
+  check('ra_surface hot keeps the hot-path loop', ['analyze', 'profile', 'go', 'bench'].every((name) => Boolean(mcpTool(name))), mcpNames().join(','))
+  check('hot hides the whole-app tools', !mcpTool('app_lift') && !mcpTool('app_record') && !mcpTool('record'))
+  // This server has no enable/disable/report/rules, which is the point: a curated name a CLI lacks
+  // simply never matches instead of breaking the tier.
+  check('a hot tool this server lacks is just absent', !mcpTool('rules') && hot.mcp.visible === 4, `${hot.mcp.visible}`)
+
   const port = await registry.get('ra_surface').execute({ surface: 'port' })
   check('ra_surface port grows to every listed tool', mcpNames().length === 17 && port.mcp.visible === 17, `${mcpNames().length}`)
   // The regression this rewrite exists for: `go` is in no name list anywhere, so only

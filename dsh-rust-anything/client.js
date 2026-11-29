@@ -127,6 +127,7 @@ window.__ModuleLoader__.load({
         changed: '上游已改，需要重新录制',
         off: '关闭',
         plan: '规划',
+        hot: '热点',
         port: '移植',
         all: '全部',
         custom: '自定义',
@@ -194,6 +195,7 @@ window.__ModuleLoader__.load({
         changed: 'changed upstream, re-record',
         off: 'Off',
         plan: 'Plan',
+        hot: 'Hot',
         port: 'Port',
         all: 'All',
         custom: 'Custom',
@@ -241,11 +243,12 @@ window.__ModuleLoader__.load({
     }
 
     // --- surface chip ----------------------------------------------------------------------
-    const TIERS = ['off', 'plan', 'port', 'all']
+    const TIERS = ['off', 'plan', 'hot', 'port', 'all']
 
     function tierLabel(tier, s) {
       if (tier === 'off') return s.off
       if (tier === 'plan') return s.plan
+      if (tier === 'hot') return s.hot
       if (tier === 'port') return s.port
       if (tier === 'all') return s.all
       return s.custom

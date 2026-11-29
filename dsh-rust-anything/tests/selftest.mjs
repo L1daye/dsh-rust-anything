@@ -133,11 +133,20 @@ try {
   }
   check('host exports apply()', typeof host.apply === 'function')
   check('host exports inject', Array.isArray(host.inject) && host.inject.includes('tools'))
-  check('host exports 4 surfaces', host.SURFACES && Object.keys(host.SURFACES).join(',') === 'off,plan,port,all')
+  check('host exports 5 surfaces', host.SURFACES && Object.keys(host.SURFACES).join(',') === 'off,plan,hot,port,all')
   // Tiers come from the server's annotations, not from name lists: a hardcoded list is what kept the
   // tools added after 2.1.0 (go/fuzz/package/enable/disable/report) out of the everyday tiers.
-  check('every surface names a mode, never a fixed tool list', ['off', 'plan', 'port', 'all'].every((tier) => !('allow' in host.SURFACES[tier])))
+  check('every surface names a mode, never a fixed tool list', ['off', 'plan', 'hot', 'port', 'all'].every((tier) => !('allow' in host.SURFACES[tier])))
   check('plan is annotation-driven', host.SURFACES.plan.mode === 'plan')
+  // "hot" is the one curated tier: the 5% workflow, not a snapshot of the server's tool list.
+  check('hot is the hot-path workflow', host.SURFACES.hot.mode === 'hot')
+  check('hot stays a workflow, not everything', (() => {
+    const src = read('host/index.js')
+    const list = /const HOT_TOOLS = \[([^\]]*)\]/.exec(src)
+    if (!list) return false
+    const names = list[1].split(',').map((entry) => entry.trim().replace(/'/g, ''))
+    return names.length === 8 && names.includes('go') && names.includes('rules') && !names.includes('app_lift')
+  })())
   check('port and all expose every listed tool', host.SURFACES.port.mode === 'all' && host.SURFACES.all.mode === 'all')
   check('read-only is read from annotations', host.isReadOnlyTool({ name: 'analyze', annotations: { readOnlyHint: true } }) && !host.isReadOnlyTool({ name: 'build', annotations: { readOnlyHint: false } }) && !host.isReadOnlyTool({ name: 'x' }))
   check('plan keeps the writing planning steps', ['bridge', 'refresh', 'profile'].every((name) => host.isPlanTool({ name })))
@@ -211,7 +220,8 @@ try {
   check('client registers the sidebar panel', client.includes("'sidebar.panellist'"))
   check('client registers the page', client.includes("slots.register({ name: 'main'"))
   check('client registers the composer chip', client.includes("'conversation.input.left'"))
-  check('client offers the same four tiers', /const TIERS = \['off', 'plan', 'port', 'all'\]/.test(client))
+  check('client offers the same five tiers', /const TIERS = \['off', 'plan', 'hot', 'port', 'all'\]/.test(client))
+  check('the client labels the hot tier in both languages', /hot: '热点'/.test(client) && /hot: 'Hot'/.test(client))
   check('client talks to the five routes', ['/token', '/status', '/board', '/surface', '/install', '/bootstrap'].every((route) => client.includes(`/rust-anything/api${route}`)))
   check('client has the environment card', client.includes('function EnvCard'))
   check('the card labels a PATH fix differently', client.includes('envFixPath'))

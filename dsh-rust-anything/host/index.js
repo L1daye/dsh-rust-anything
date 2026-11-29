@@ -57,12 +57,20 @@ const MAX_CAPTURE = 200_000
 export const SURFACES = {
   off: { enabled: false },
   plan: { enabled: true, preset: 'plan', mode: 'plan' },
+  // The 5% workflow: measure one hot path, port it, prove it, switch it on. This one is shaped by a
+  // workflow rather than by annotations, so it is a curated list — but a name the running CLI does
+  // not have simply never matches, so an older or newer server still works.
+  hot: { enabled: true, preset: 'hot', mode: 'hot' },
   // `port` and `all` expose every tool the server lists; they differ only in the name they report.
   port: { enabled: true, preset: 'port', mode: 'all' },
   all: { enabled: true, preset: 'all', mode: 'all' },
 }
 
-const SURFACE_ORDER = ['off', 'plan', 'port', 'all']
+const SURFACE_ORDER = ['off', 'plan', 'hot', 'port', 'all']
+
+// The tools one hot function needs and nothing else: map the repo, measure it, run the loop, prove
+// the port, switch it in or out, write the report, read the port rules first.
+const HOT_TOOLS = ['analyze', 'profile', 'go', 'bench', 'enable', 'disable', 'report', 'rules']
 
 // Planning steps that write but still belong to the `plan` tier: `bridge` writes bindings, `refresh`
 // rewrites them, `profile` writes a profile. Every other writing tool is `port`.
@@ -539,6 +547,7 @@ function allowedNames(surface) {
     return () => true
   }
   if (surface.mode === 'plan') return (tool) => isPlanTool(tool)
+  if (surface.mode === 'hot') return (tool) => HOT_TOOLS.includes(tool.name)
   return () => true
 }
 
@@ -547,6 +556,7 @@ function surfaceScope(surface) {
   if (!surface.enabled) return 'no tools'
   if (surface.mode === 'allow') return surface.allow.length ? surface.allow.join(', ') : 'every tool'
   if (surface.mode === 'plan') return 'read-only tools + bridge/refresh/profile'
+  if (surface.mode === 'hot') return `hot-path tools: ${HOT_TOOLS.join(', ')}`
   return 'every tool'
 }
 
@@ -1431,7 +1441,7 @@ function surfaceTool(config, hooks) {
   return {
     name: 'ra_surface',
     description:
-      'Read or switch which rust-anything MCP tools this Harness can see. Tiers: "off" (no tools), "plan" (read-only tools plus bridge/refresh/profile), "port" (every tool the server lists), "all" (same as port, including the app_* ones). Tiers are decided from each tool\'s read-only annotation, so tools the CLI adds later appear without editing the plugin. The surface is written to bridge.json and re-applied to the tool registry immediately — no restart, no reconnect. Call with no argument to read it, or pass an explicit allow list of glob patterns.',
+      'Read or switch which rust-anything MCP tools this Harness can see. Tiers: "off" (no tools), "plan" (read-only tools plus bridge/refresh/profile), "hot" (the hot-path loop only: analyze, profile, go, bench, enable, disable, report, rules), "port" (every tool the server lists), "all" (same as port, including the app_* ones). Tiers are decided from each tool\'s read-only annotation — except "hot", which is the curation a 5%-style port needs — so tools the CLI adds later appear without editing the plugin. The surface is written to bridge.json and re-applied to the tool registry immediately — no restart, no reconnect. Call with no argument to read it, or pass an explicit allow list of glob patterns.',
     parameters: {
       type: 'object',
       properties: {

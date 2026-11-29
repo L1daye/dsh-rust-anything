@@ -14,7 +14,7 @@ Harness 里没有 rust-anything 的原生集成，手工加 MCP server 也容易
 
 这个插件**自带一个 minimal MCP stdio 客户端**（零 peer dependency），把 CLI 的工具注册成 `mcp__rust_anything__*`，并额外提供：
 
-- **工具面开关**——`off` / `plan`（只读工具 + `bridge`/`refresh`/`profile`）/ `port` 与 `all`（服务器列出的全部工具），想省 context 就关掉不用的。档位由每个工具的 `readOnlyHint` 决定，**CLI 以后新增的工具会自动进档**，不需要改插件；
+- **工具面开关**——`off` / `plan`（只读工具 + `bridge`/`refresh`/`profile`）/ `hot`（只做「热点 5%」：`analyze` `profile` `go` `bench` `enable` `disable` `report` `rules`）/ `port` 与 `all`（服务器列出的全部工具），想省 context 就关掉不用的。除 `hot` 外的档位由每个工具的 `readOnlyHint` 决定，**CLI 以后新增的工具会自动进档**，不需要改插件；
 - **移植看板**——哪些 unit 已移植、fallback 还剩多少、录制条数、最近一次 diff；
 - **环境体检 + 一键安装**——`doctor --json` 的结果按绿/黄/红点列出，缺什么装什么（cargo、MSVC、Node、Python、Go、JDK、Ruby、PHP、.NET、wasm32、wasm-bindgen、kotlinc、Android NDK、Android platform-tools…）；
 - **CLI 自更新**——官方 release + `SHA256SUMS` + **可执行文件哈希**双重校验；连不上 GitHub 时自动改走镜像，装完就地重启自己的 MCP 客户端；
@@ -69,7 +69,7 @@ ra_install {"force":true}         # 重新下载，即使本地已有
 | `ra_surface` | 切换工具面档位，或直接给 allow 白名单 |
 | `ra_bootstrap` | 按 plan 装工具链：后台跑、可取消、可看日志、断点续传 |
 
-MCP 侧的工具**不在这里维护名单**：`port` 与 `all` 放行服务器 `tools/list` 里的每一个工具，`plan` 只放行标了 `readOnlyHint` 的加上 `bridge`/`refresh`/`profile`。CLI 5.0.1 下是 24 个（`analyze` `bridge` `refresh` `profile` `map` `record` `build` `diff` `bench` `shadow` `gate` `go` `fuzz` `rules` `package` `enable` `disable` `report` `app_record` `app_replay` `app_front_door` `app_wire` `app_lift` `app_drift`），换更老的 CLI 就自动变少——插件不需要跟着改。
+MCP 侧的工具**不在这里维护名单**：`port` 与 `all` 放行服务器 `tools/list` 里的每一个工具，`plan` 只放行标了 `readOnlyHint` 的加上 `bridge`/`refresh`/`profile`，`hot` 是唯一按工作流策展的档（缺少的工具名只是不匹配）。CLI 5.0.1 下是 24 个（`analyze` `bridge` `refresh` `profile` `map` `record` `build` `diff` `bench` `shadow` `gate` `go` `fuzz` `rules` `package` `enable` `disable` `report` `app_record` `app_replay` `app_front_door` `app_wire` `app_lift` `app_drift`），换更老的 CLI 就自动变少——插件不需要跟着改。
 
 工作流的两份文档不再只靠写盘：插件在启动时用 `ctx.skills.register()` 把 skill 注册到宿主，卸载即注销；`~/.dsh/skills/rust-anything/` 那份拷贝保留给需要读目录的消费者。MCP 握手返回的 `instructions`（上游那份「profile → record → port」总纲）会注入系统提示的 MCP 段，所以模型一开始就知道顺序，不用在对话里教。
 

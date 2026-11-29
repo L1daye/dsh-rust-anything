@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.5
+
+### 新增
+
+- **「热点」档（`hot`）**：只放行「只移植最慢那 5%」这条链要用的工具——`analyze`、`profile`、`go`、`bench`、`enable`、`disable`、`report`、`rules`。比 `plan` 宽（plan 只有只读工具），比 `port` 窄得多：整应用的 `app_*` 以及 `record`/`build`/`diff`/`shadow`/`gate` 都不在这一档。
+- 档位顺序变为 `off` → `plan` → `hot` → `port` → `all`；页面与 chip 都多一个按钮，中英各一份文案。
+
+### 说明
+
+- `hot` 是唯一**按工作流策展**的档，不是按 annotations 推出来的——所以它是一份名单。代价是它不会自动跟随 CLI 新增的工具；好处是服务器没有的名字只是不匹配，换 CLI 版本不会让这一档失效。
 ## 0.1.4
 
 两个安装路径上的 bug，表现都是「`ra_install` 说装好了，实际没用上」：
