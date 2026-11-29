@@ -6,7 +6,7 @@
 
 > **状态：`0.1.6`，仅 Windows。** 在 DSH `0.2.2-rc.3`（端到端）与 `0.2.2-rc.1`（主机半、路由、skill 注册）上验证。
 
-![Rust Anything 页面](docs/page-0.1.6-r2.png)
+![Rust Anything 页面](docs/page-0.1.6-r3.png)
 
 ## 它解决什么问题
 
@@ -56,7 +56,7 @@ ra_install {"force":true}         # 重新下载，即使本地已有
 
 ## 工具面：五档
 
-![工具面](docs/surface-0.1.6.png)
+![工具面](docs/surface-0.1.6-r2.png)
 
 | 档位 | CLI 5.0.1 下可见 | 用途 |
 |---|---|---|
@@ -90,7 +90,7 @@ MCP 侧的工具**不在这里维护名单**：`port` 与 `all` 放行服务器 
 
 ## 环境安装
 
-![环境与依赖](docs/env-0.1.6.png)
+![环境与依赖](docs/env-0.1.6-r2.png)
 
 ```
 ra_bootstrap {plan:"rust"}                  # 只补 Rust 工具链（cargo + 链接器）
