@@ -658,6 +658,7 @@ window.__ModuleLoader__.load({
 .dsh-ra-trow.is-changed { background: color-mix(in srgb, #e0a13a 12%, transparent); }
 .dsh-ra-envlist { display: flex; flex-direction: column; gap: 6px; min-height: 72px; max-height: 46vh; overflow-y: auto; padding-right: 4px; margin-top: 4px; }
 .dsh-ra-envrow { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 8px; background: color-mix(in srgb, currentColor 4%, transparent); }
+.dsh-ra-envmain { min-width: 0; }
 .dsh-ra-envrow.is-skip { opacity: .55; }
 .dsh-ra-envname { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
 .dsh-ra-envdetail { font-size: 11px; opacity: .55; margin-top: 3px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
