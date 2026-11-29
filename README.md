@@ -6,7 +6,7 @@
 
 > **状态：`0.1.6`，仅 Windows。** 在 DSH `0.2.2-rc.3`（端到端）与 `0.2.2-rc.1`（主机半、路由、skill 注册）上验证。
 
-![Rust Anything 页面](docs/page-0.1.6.png)
+![Rust Anything 页面](docs/page-0.1.6-r2.png)
 
 ## 它解决什么问题
 
