@@ -531,9 +531,10 @@ window.__ModuleLoader__.load({
         didWork && job.output && job.output.length
           ? h('pre', { className: 'dsh-ra-log is-fixed' }, job.output.slice(-12).join('\n'))
           : null,
-        // A job's post-run summary describes the machine as it was *then*. Once the job is stale (the
-        // app restarted, PATH has since been fixed) the line contradicts the rows above it, so drop it.
-        job && !job.stale && job.doctorAfter && job.doctorAfter.stillMissing && job.doctorAfter.stillMissing.length
+        // A finished job's doctor snapshot is a point-in-time record. Replaying it hours later
+        // contradicts the live rows above (that is how kotlinc and php kept reading as missing long
+        // after they were installed), so only a running or failed job's list is still news.
+        job && (job.running === true || job.ok === false) && job.doctorAfter && job.doctorAfter.stillMissing && job.doctorAfter.stillMissing.length
           ? h('p', { className: 'dsh-ra-note' }, `${s.envStill}: ${job.doctorAfter.stillMissing.join(', ')}`)
           : null)
     }
