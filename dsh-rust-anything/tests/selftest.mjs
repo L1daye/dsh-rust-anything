@@ -29,6 +29,16 @@ try {
   const plugin = readJson('dsh.plugin.json')
 
   check('package and plugin version agree', pkg.version === plugin.version, `${pkg.version} / ${plugin.version}`)
+  // release.yml refuses to publish without a matching section, but that is tag time — far too late
+  // to find out. Bumping one file and forgetting the others has happened twice (0.1.1, 0.1.2).
+  {
+    const changelog = fs.readFileSync(path.join(PKG, '..', 'CHANGELOG.md'), 'utf8')
+    const heading = `## ${pkg.version}`
+    check('the CHANGELOG has a section for this version', new RegExp(`^${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm').test(changelog), heading)
+    const body = changelog.split(`\n${heading}\n`)[1]
+    const section = body === undefined ? '' : body.split('\n## ')[0].trim()
+    check('the CHANGELOG section is not empty', section.length > 40, `${section.length} chars`)
+  }
   check('package id matches the bundle name', pkg.name === 'dsh-rust-anything' && plugin.id === 'dsh-rust-anything')
   check('the only bundle row is this package', pkg.dsh && pkg.dsh.bundle && pkg.dsh.bundle.patch === './cordis.patch.yml')
   check('no peer dependency on a harness package', !pkg.peerDependencies, JSON.stringify(pkg.peerDependencies || {}))
