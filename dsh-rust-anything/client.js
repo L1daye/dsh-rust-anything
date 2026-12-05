@@ -84,6 +84,7 @@ window.__ModuleLoader__.load({
         crates: '已生成的 crate',
         cases: '录制用例',
         exports: '导出函数',
+        app: '整应用',
         appCases: '录制用例',
         frontDoor: 'Rust 前门',
         portMap: '端口图',

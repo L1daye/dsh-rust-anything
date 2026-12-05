@@ -1553,7 +1553,12 @@ function bootstrapTool(config, hooks) {
         const job = await waitFor(10 * 60_000)
         return { ...job, hint: job.running ? 'still running after 10 minutes; the env card keeps showing progress' : 'finished' }
       }
-        // Wait briefly so the caller sees the first lines instead of a bare "started", which a model         // happily reports to the user as "done".         const deadline = Date.now() + 2500         while (bootstrapJob.running && bootstrapJob.output.length < 3 && Date.now() < deadline) {           await new Promise((resolve) => setTimeout(resolve, 150))         }
+      // Wait briefly so the caller sees the first lines instead of a bare "started", which a model
+      // happily reports to the user as "done".
+      const deadline = Date.now() + 2500
+      while (bootstrapJob.running && bootstrapJob.output.length < 3 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 150))
+      }
       return {
         ok: true,
         running: bootstrapJob.running,
@@ -1766,7 +1771,7 @@ function bootstrapRouteHandler(getSettings, hooks) {
 export const inject = ['tools']
 
 // The Session's own directory, when this Harness publishes the working-directory service. A tool
-// call carries the agent, so "which project?" is the folder the user works in 鈥?not the folder the
+// call carries the agent, so "which project?" is the folder the user works in — not the folder the
 // Electron process happens to sit in, which is what process.cwd() gave before.
 let workingDirectoryService = null
 

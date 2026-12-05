@@ -556,7 +556,7 @@ function progressReporter(file, log, everyMb = 50) {
       const mb = fs.statSync(file).size / (1024 * 1024)
       if (mb - last >= everyMb) {
         last = mb
-        log(`  鈥?${Math.round(mb)} MB downloaded`)
+        log(`  →${Math.round(mb)} MB downloaded`)
       }
     } catch { /* file briefly missing between rename and create */ }
   }, 5000)
