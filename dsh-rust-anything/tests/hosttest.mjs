@@ -63,16 +63,23 @@ const host = await import(pathToFileURL(path.join(PKG, 'host', 'index.js')).href
 const sessionWithDir = { id: 'fake-session' }
 const fakeWorkingDirectory = { get: (session) => (session === sessionWithDir ? 'C:\\work\\from-session' : null) }
 const registry = new Map()
+// The registration options are where the per-session gate lives, so they are captured separately.
+const toolOptions = new Map()
+const registeredCommands = new Map()
 const routes = new Map()
 const promptSections = new Map()
 const registeredSkills = []
 const cleanups = []
 const ctx = {
   tools: {
-    register: (definition) => {
+    register: (definition, options) => {
       if (registry.has(definition.name)) throw new Error(`duplicate tool ${definition.name}`)
       registry.set(definition.name, definition)
-      return () => registry.delete(definition.name)
+      toolOptions.set(definition.name, options)
+      return () => {
+        registry.delete(definition.name)
+        toolOptions.delete(definition.name)
+      }
     },
   },
   effect: (fn) => {
@@ -112,6 +119,17 @@ const ctx = {
         effect: (fn) => fn(),
       })
     }
+    if (deps.includes('commands')) {
+      cb({
+        commands: {
+          register: (definition) => {
+            registeredCommands.set(definition.name, definition)
+            return () => registeredCommands.delete(definition.name)
+          },
+        },
+        effect: (fn) => fn(),
+      })
+    }
     if (deps.includes('webServer')) {
       cb({
         webServer: {
@@ -130,26 +148,52 @@ const mcpNames = () => [...registry.keys()].filter((name) => name.startsWith('mc
 const mcpTool = (name) => registry.get(`mcp__rust_anything__${name}`)
 
 try {
-  host.apply(ctx, {
+  const pluginConfig = {
     installDir,
     projectDir,
     installSkillOnBoot: false,
     cliPath: process.execPath,
     mcpArgs: [FIXTURE],
-  })
+  }
+  host.apply(ctx, pluginConfig)
 
   check('five ra_* tools registered', ['ra_status', 'ra_cli', 'ra_install', 'ra_surface', 'ra_bootstrap'].every((name) => registry.has(name)), [...registry.keys()].filter((n) => n.startsWith('ra_')).join(','))
 
   // No bridge.json yet: the surface is `all`, so every tool the fake lists is registered.
   const up = await waitUntil(() => mcpNames().length === 17, 10_000)
   check('MCP client starts with the plugin and registers every listed tool', up, `${mcpNames().length} registered`)
+  // The per-session gate. Every registration carries the same step-time condition, so a session
+  // that never switched the plugin on is handed no tools at all, and switching one session on
+  // leaves every other session exactly as it was.
+  const enabledSession = 'session-on'
+  {
+    const ungated = [...toolOptions.keys()].filter((name) => !(toolOptions.get(name) && typeof toolOptions.get(name).when === 'function'))
+    check('every registered tool carries the session condition', toolOptions.size > 0 && ungated.length === 0, ungated.join(',') || `${toolOptions.size} gated`)
+    const gate = toolOptions.get('ra_status') ? toolOptions.get('ra_status').when : null
+    check('a session that never switched it on is refused', typeof gate === 'function' && gate({ agent: { id: 'session-off' } }) === false)
+    host.setSessionEnabled(pluginConfig, enabledSession, true)
+    check('only the session that asked is admitted', gate({ agent: { id: enabledSession } }) === true && gate({ agent: { id: 'session-off' } }) === false)
+    check('the choice is durable', JSON.parse(fs.readFileSync(path.join(installDir, 'sessions.json'), 'utf8')).sessions[enabledSession] !== undefined)
+    const command = registeredCommands.get('rust-anything')
+    check('/rust-anything is registered', Boolean(command) && /on or off/i.test(command.description), command ? command.description : 'none')
+    const on = command.handler({ agent: { id: 'session-cmd' }, rawInput: 'on', attachments: [], signal: new AbortController().signal })
+    check('the command switches exactly one session on', on.kind === 'success' && host.isSessionEnabled(pluginConfig, 'session-cmd') && !host.isSessionEnabled(pluginConfig, 'session-off'), on.text)
+    const off = command.handler({ agent: { id: 'session-cmd' }, rawInput: 'off', attachments: [], signal: new AbortController().signal })
+    check('the command switches it off again', off.kind === 'success' && !host.isSessionEnabled(pluginConfig, 'session-cmd'), off.text)
+    const bad = command.handler({ agent: { id: 'session-cmd' }, rawInput: 'whoops', attachments: [], signal: new AbortController().signal })
+    check('an unknown argument is refused', bad.kind === 'error')
+  }
+
   // The server's own instructions are the migration method; dropping them leaves a toolbox with no
-  // procedure, so they must reach the system prompt rather than the floor.
+  // procedure, so they must reach the system prompt rather than the floor — and only for a session
+  // that can actually call the tools.
   {
     const section = promptSections.get('mcp:rust-anything')
-    check('the MCP instructions reach the system prompt', Boolean(section) && /fake method: profile/.test(section.text), section ? section.text.slice(0, 60) : 'no section')
+    const body = section && typeof section.text === 'function' ? section.text({ scope: { id: enabledSession } }) : ''
+    check('the MCP instructions reach the system prompt', /fake method: profile/.test(body), body ? body.slice(0, 60) : 'no section')
     check('the section sits where MCP servers belong', section && section.order === 3100 && section.interpolate === false, section ? `${section.order}/${section.interpolate}` : 'no section')
-    check('the section warns against the CLI fallback', Boolean(section) && /ra_install or ra_status/.test(section.text))
+    check('the section warns against the CLI fallback', /ra_install or ra_status/.test(body))
+    check('a session that cannot call the tools is not told about them', section.text({ scope: { id: 'session-off' } }) === '')
   }
   // The skill is registered on the Harness rather than only copied to disk, so an upgraded plugin
   // cannot leave a stale skill behind and an uninstalled one cannot leave a ghost.

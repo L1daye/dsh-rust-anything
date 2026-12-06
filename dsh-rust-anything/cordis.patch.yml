@@ -29,6 +29,10 @@
 #   - mcpArgs            override the argv passed to the CLI (default ["mcp"])
 #   - callTimeoutMs      per tools/call timeout (default 900000)
 #   - installSkillOnBoot false to stop the plugin keeping ~/.dsh/skills/rust-anything in sync
+#   - sessionScopedTools false to register the tools for every session at once instead of gating
+#                        them on `/rust-anything on` (the gate is the default: a session that never
+#                        ran the command is handed none of these tools, and an enabled session's
+#                        tools never appear in another session)
 #   - trustedHosts       extra Host/Origin authorities for the management routes. They are
 #                        authenticated with a per-process Bearer token (also written to
 #                        <root>/http.token, 0600) on top of DSH's connection admission; the fence
@@ -43,4 +47,5 @@
         # mcpArgs: ['mcp']
         # callTimeoutMs: 900000
         # installSkillOnBoot: true
+        # sessionScopedTools: true
         # trustedHosts: ['myhost:51404']

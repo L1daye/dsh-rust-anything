@@ -1,7 +1,9 @@
 // dsh-rust-anything — Host half.
 //
 // One bundle row, no peer dependency. This file owns:
-//   - four tools: ra_status / ra_cli / ra_install / ra_surface
+//   - five tools: ra_status / ra_cli / ra_install / ra_surface / ra_bootstrap, each registered
+//     behind the per-session gate below: a session that never ran `/rust-anything on` sees none of
+//     them, and no other session ever sees an enabled one's tools
 //   - the MCP client (host/mcp-client.js) for `rust-anything mcp`, whose 16 tools it registers as
 //     mcp__rust_anything__<tool>, filtered by the tool surface in <root>/bridge.json
 //   - the workflow skill, installed into <DSH_HOME>/skills/rust-anything/
@@ -132,8 +134,73 @@ const statePaths = (config) => {
     bridgeFile: path.join(root, 'bridge.json'),
     tokenFile: path.join(root, 'http.token'),
     installFile: path.join(root, 'install.json'),
+    sessionsFile: path.join(root, 'sessions.json'),
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Session gate: the set of sessions this plugin is switched on for.
+//
+// The Harness resolves one tool set per model step (`tools.resolve`), and a registration's `when`
+// decides whether that tool is admitted into the step. Putting the same predicate on every
+// registration makes the plugin opt-in per session without ever re-registering: the predicate is
+// handed the calling Agent, so `/rust-anything on` takes effect on the next step, in that session
+// only. Memory answers the per-step path; the file is the durable half, so a resumed session keeps
+// its choice.
+// ---------------------------------------------------------------------------------------------
+const SESSION_STATE_TTL_MS = 1_000
+const MAX_TRACKED_SESSIONS = 500
+const sessionState = { file: null, at: 0, enabled: null }
+
+function readSessionState(config) {
+  const { sessionsFile } = statePaths(config)
+  if (sessionState.enabled && sessionState.file === sessionsFile && Date.now() - sessionState.at < SESSION_STATE_TTL_MS) {
+    return sessionState.enabled
+  }
+  const parsed = readJson(sessionsFile)
+  const enabled = new Map()
+  if (parsed && parsed.sessions && typeof parsed.sessions === 'object') {
+    for (const [id, at] of Object.entries(parsed.sessions)) {
+      if (typeof id === 'string' && id) enabled.set(id, typeof at === 'string' ? at : null)
+    }
+  }
+  sessionState.file = sessionsFile
+  sessionState.at = Date.now()
+  sessionState.enabled = enabled
+  return enabled
+}
+
+/** Whether one session has the plugin switched on. */
+export function isSessionEnabled(config, sessionId) {
+  if (!sessionId) return false
+  return readSessionState(config).has(String(sessionId))
+}
+
+function writeSessionState(config, enabled) {
+  const { root, sessionsFile } = statePaths(config)
+  // Newest first, capped: a long-lived harness accumulates sessions, and this file is read on every
+  // step the gate is consulted.
+  const kept = [...enabled.entries()]
+    .sort((a, b) => String(b[1] || '').localeCompare(String(a[1] || '')))
+    .slice(0, MAX_TRACKED_SESSIONS)
+  fs.mkdirSync(root, { recursive: true })
+  fs.writeFileSync(sessionsFile, `${JSON.stringify({ sessions: Object.fromEntries(kept), updatedAt: new Date().toISOString() }, null, 2)}\n`)
+  sessionState.file = sessionsFile
+  sessionState.at = Date.now()
+  sessionState.enabled = new Map(kept)
+  return sessionState.enabled
+}
+
+/** Switch the plugin on or off for exactly one session; returns the new state map. */
+export function setSessionEnabled(config, sessionId, enabled) {
+  const id = String(sessionId || '')
+  if (!id) return readSessionState(config)
+  const next = new Map(readSessionState(config))
+  if (enabled) next.set(id, new Date().toISOString())
+  else next.delete(id)
+  return writeSessionState(config, next)
+}
+
 
 // PATH lookups were ~30 ms each and the status report asks twice; cache them briefly.
 const whichCache = new Map()
@@ -1218,6 +1285,12 @@ async function statusReport(config, options = {}) {
       surfaces: SURFACE_ORDER,
     },
     surface,
+    session: {
+      id: options.sessionId || null,
+      enabled: options.sessionId ? isSessionEnabled(config, options.sessionId) : false,
+      // `settings` lives in apply(); the raw config is the same switch, read the way it defaults.
+      gated: config.sessionScopedTools !== false,
+    },
     skill: {
       dir: SKILL_ROOT,
       installed: existsFile(path.join(SKILL_ROOT, 'SKILL.md')),
@@ -1276,6 +1349,11 @@ function renderStatus(value) {
   const mcp = value.mcp
   lines.push(`MCP: "${mcp.serverName}" -> ${mcp.toolPrefix}* ${mcp.running ? `running (server ${mcp.serverVersion || '?'})` : 'NOT RUNNING'}`)
   lines.push(`  surface: ${value.surface.surface} = ${surfaceScope(value.surface)}${mcp.visible === null ? '' : `; visible ${mcp.visible}/${mcp.total}`}`)
+  if (value.session) {
+    lines.push(value.session.gated
+      ? `  session: ${value.session.enabled ? 'ON' : 'OFF'} for this session${value.session.id ? ` (${value.session.id})` : ''} — /rust-anything on|off`
+      : '  session: gating disabled — every session sees the tools')
+  }
   if (mcp.lastError) lines.push(`  last error: ${mcp.lastError}`)
   lines.push(`  skill: ${value.skill.registered ? 'registered on the Harness' : 'NOT REGISTERED'}${value.skill.installed ? ` (file copy: ${value.skill.dir})` : ' (no file copy)'}`)
   if (value.doctor) {
@@ -1316,6 +1394,7 @@ function statusTool(config, hooks) {
         projectSource: args?.projectDir ? 'explicit' : info.source,
         refresh: args?.refresh === true,
         doctor: args?.doctor === true,
+        sessionId: exec && exec.agent ? exec.agent.id : null,
       })
     },
   }
@@ -1768,7 +1847,7 @@ function bootstrapRouteHandler(getSettings, hooks) {
   }
 }
 // ---------------------------------------------------------------------------------------------
-export const inject = ['tools']
+export const inject = ['tools', 'commands']
 
 // The Session's own directory, when this Harness publishes the working-directory service. A tool
 // call carries the agent, so "which project?" is the folder the user works in — not the folder the
@@ -1807,9 +1886,19 @@ export function apply(ctx, config) {
     projectDir: typeof raw.projectDir === 'string' && raw.projectDir.trim() ? raw.projectDir.trim() : undefined,
     trustedHosts: Array.isArray(raw.trustedHosts) ? raw.trustedHosts : [],
     installSkillOnBoot: raw.installSkillOnBoot !== false,
+    // Every tool is registered behind the session gate; `false` restores the old behaviour where
+    // one registration served every session.
+    sessionScopedTools: raw.sessionScopedTools !== false,
     callTimeoutMs: Number.isFinite(raw.callTimeoutMs) ? Math.max(1000, Math.trunc(raw.callTimeoutMs)) : 900_000,
     mcpArgs: Array.isArray(raw.mcpArgs) && raw.mcpArgs.length ? raw.mcpArgs.map(String) : undefined,
   }
+
+  // The one condition every registration in this file carries. `tools.resolve()` hands it the
+  // calling Agent once per model step, so a session that was switched on later starts seeing the
+  // tools on its next step without anything being registered again.
+  const toolGating = settings.sessionScopedTools
+    ? { when: (activation) => isSessionEnabled(settings, activation && activation.agent ? activation.agent.id : null) }
+    : {}
 
   if (settings.installSkillOnBoot) {
     const report = []
@@ -1823,6 +1912,37 @@ export function apply(ctx, config) {
     const report = []
     const registered = registerSkill(skillCtx, report)
     if (!registered.ok) console.error(`[dsh-rust-anything] skill register: ${report.join('; ')}`)
+  })
+
+  // ---- the switch -------------------------------------------------------------------------
+  // Nothing this plugin registers is visible in a session that never turned it on, and a tool
+  // cannot be that switch: it would have to be global to be reachable, which is the very thing
+  // this removes. The command registry is the one per-session channel the Harness offers without
+  // registering a tool, so `/rust-anything on` is what a session does to get the tools.
+  ctx.inject(['commands'], (commandCtx) => {
+    commandCtx.commands.register({
+      name: 'rust-anything',
+      description: 'Switch the rust-anything tools on or off for this session only. Other sessions keep their own choice.',
+      input: { hint: 'on | off | status' },
+      handler: (invocation) => {
+        const sessionId = invocation && invocation.agent ? invocation.agent.id : null
+        if (!sessionId) return { kind: 'error', text: 'this command needs a session' }
+        const word = String((invocation && invocation.rawInput) || '').trim().toLowerCase()
+        if (word === 'on' || word === 'enable') {
+          setSessionEnabled(settings, sessionId, true)
+          return { kind: 'success', text: `rust-anything is on for this session (${sessionId}); the tools appear from the next step, and no other session gains them.` }
+        }
+        if (word === 'off' || word === 'disable') {
+          setSessionEnabled(settings, sessionId, false)
+          return { kind: 'success', text: `rust-anything is off for this session (${sessionId}); its tools leave the next step.` }
+        }
+        if (!word || word === 'status') {
+          const on = isSessionEnabled(settings, sessionId)
+          return { kind: 'success', text: `rust-anything is ${on ? 'on' : 'off'} for this session (${sessionId}).` }
+        }
+        return { kind: 'error', text: `unknown argument "${word}": use on, off or status` }
+      },
+    })
   })
 
   // ---- MCP tools: one registry entry per allowed rust-anything tool ------------------------
@@ -1905,7 +2025,7 @@ export function apply(ctx, config) {
     for (const tool of runtime.tools) {
       if (!allowed(tool)) continue
       try {
-        runtime.disposers.set(tool.name, ctx.tools.register(mcpDefinition(tool)))
+        runtime.disposers.set(tool.name, ctx.tools.register(mcpDefinition(tool), toolGating))
         visible += 1
       } catch (error) {
         console.error(`[dsh-rust-anything] cannot register ${TOOL_PREFIX}${tool.name}: ${String(error && error.message ? error.message : error)}`)
@@ -1999,11 +2119,20 @@ export function apply(ctx, config) {
       promptDisposer = null
     }
     try {
+      const body = `${text}\n\nIn this Harness these are the mcp__rust_anything__* tools. Do not fall back to a rust-anything CLI, to \`rust-anything setup\` or to a PATH change: call ra_install or ra_status instead.`
       promptDisposer = promptService.section({
         name: 'mcp:rust-anything',
         order: promptService.getSectionOrder('MCP_SERVERS'),
         interpolate: false,
-        text: `${text}\n\nIn this Harness these are the mcp__rust_anything__* tools. Do not fall back to a rust-anything CLI, to \`rust-anything setup\` or to a PATH change: call ra_install or ra_status instead.`,
+        // The section is assembled per step with the viewing Agent as its scope, so it can follow
+        // the gate: returning '' drops it, and a session that never switched the plugin on is not
+        // told about tools it cannot call.
+        text: (context) => {
+          if (!settings.sessionScopedTools) return body
+          const agent = context && typeof context === 'object' ? context.scope : null
+          const id = agent && typeof agent === 'object' && 'id' in agent ? agent.id : null
+          return isSessionEnabled(settings, id) ? body : ''
+        },
       })
       promptText = text
     } catch (error) {
@@ -2019,7 +2148,7 @@ export function apply(ctx, config) {
   ctx.effect(() => {
     const disposers = []
     try {
-      for (const definition of definitions) disposers.push(ctx.tools.register(definition))
+      for (const definition of definitions) disposers.push(ctx.tools.register(definition, toolGating))
       return () => {
         while (disposers.length > 0) {
           const dispose = disposers.pop()

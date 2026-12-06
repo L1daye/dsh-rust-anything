@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.8
+
+### 升级注意
+
+- 从这个版本起，工具默认不对任何会话开放。升级后原有会话里的 `ra_*` 与 `mcp__rust_anything__*` 会消失，直到你在那个会话里发一次 `/rust-anything on`。不想要这个行为，就在 `cordis.patch.yml` 里设 `sessionScopedTools: false`。
+
+### 新增
+
+- **工具按会话开启**：在一个会话里发 `/rust-anything on` 才会得到五个 `ra_*` 工具和 `mcp__rust_anything__*`，`/rust-anything off` 收回，`/rust-anything status` 报告状态。开关只作用于那个会话，状态写在 `<安装根>/sessions.json`，恢复会话时还在；系统提示里的 MCP 工作流说明跟着同一个开关走，没开启的会话不会被告知存在这些工具。
+
+### 修复
+
+- `ra_bootstrap` 的「先等前几行输出再返回」整段曾被压成一行注释，所以它永远立刻返回空日志。
+- 中文界面「整应用」那一行显示空标签：`client.js` 的中文文案缺 `app` 键。
+- 两处 UTF-8 被当成 GBK 解码留下的乱码（一处破折号、一处下载进度箭头）。
+
+### 文档
+
+- README 重写：补一级标题与目录、把「装完先 `/rust-anything on`」写进快速开始、工具调用改成能照着做的形状并给出预期输出、修正过期的版本号与断言数。
+
 ## 0.1.7
 
 ### 修复
