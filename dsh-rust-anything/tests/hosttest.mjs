@@ -330,7 +330,7 @@ try {
   check('projectDir is the fallback', host.resolveBaseDir({ projectDir: 'C:\\configured' }, {}) === 'C:\\configured')
   // ---- HTTP routes: auth fence, surface switch, cancel -----------------------------------
   const callRoute = (pathname, options = {}) => {
-    const handler = routes.get(pathname)
+    const handler = routes.get(pathname.split('?')[0])
     if (!handler) throw new Error(`route not registered: ${pathname}`)
     const { method = 'GET', headers = {}, body } = options
     return new Promise((resolve, reject) => {
@@ -397,6 +397,33 @@ try {
 
   const badSurface = await callRoute('/rust-anything/api/surface', { method: 'POST', headers: auth, body: { surface: 'everything' } })
   check('surface POST rejects an unknown tier', badSurface.status === 400)
+
+  // The chip and the page are drawn inside one session, and the tier is process-wide while the gate
+  // is not: every read has to say which session it is speaking for, or every session is told the
+  // same story about a number that now differs per session.
+  {
+    const stranger = 'session-stranger'
+    const closed = await callRoute(`/rust-anything/api/surface?session=${stranger}`, { headers: auth })
+    check('a session that never switched it on is shown zero tools', closed.status === 200 && closed.body.session.enabled === false && closed.body.admitted === 0 && closed.body.session.gated === true, JSON.stringify(closed.body.session))
+
+    const open = await callRoute(`/rust-anything/api/surface?session=${enabledSession}`, { headers: auth })
+    check('an enabled session is shown the registered tools', open.body.session.enabled === true && open.body.admitted === 5, `admitted ${open.body.admitted}, ${mcpNames().length} registered`)
+
+    const toggled = await callRoute(`/rust-anything/api/surface?session=${stranger}`, { method: 'POST', headers: auth, body: { session: stranger, enabled: true } })
+    check('the chip can switch one session on', toggled.status === 200 && toggled.body.session.enabled === true && toggled.body.admitted === 5, JSON.stringify(toggled.body.session))
+
+    const untouched = await callRoute('/rust-anything/api/surface?session=session-nobody', { headers: auth })
+    check('switching one session on leaves the others closed', untouched.body.session.enabled === false && untouched.body.admitted === 0)
+
+    const offAgain = await callRoute(`/rust-anything/api/surface?session=${stranger}`, { method: 'POST', headers: auth, body: { session: stranger, enabled: false } })
+    check('the chip can switch it off again', offAgain.body.session.enabled === false && offAgain.body.admitted === 0)
+
+    const noBody = await callRoute('/rust-anything/api/surface', { method: 'POST', headers: auth, body: {} })
+    check('an empty surface body is still rejected', noBody.status === 400)
+
+    const statusForSession = await callRoute(`/rust-anything/api/status?session=${enabledSession}`, { headers: auth })
+    check('the status route reports that session', statusForSession.status === 200 && statusForSession.body.session && statusForSession.body.session.enabled === true && statusForSession.body.session.id === enabledSession, JSON.stringify(statusForSession.body.session))
+  }
 
   const cancelReply = await callRoute('/rust-anything/api/bootstrap', { method: 'POST', headers: auth, body: { cancel: true } })
   check('cancel answers 200 even with nothing running', cancelReply.status === 200 && cancelReply.body.cancelled === true, `status ${cancelReply.status}`)

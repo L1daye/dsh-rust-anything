@@ -1683,6 +1683,9 @@ function statusRouteHandler(getSettings, hooks) {
         // Opening the page used to spawn the CLI and vswhere every time, which made it feel slow.
         refresh: url.searchParams.get('refresh') === '1',
         runtime: hooks.runtimeSnapshot(),
+        // The page passes its session, so the report says what that session is handed rather than
+        // repeating the process-wide registration count.
+        sessionId: url.searchParams.get('session') || undefined,
       })),
     })
   }
@@ -1698,16 +1701,43 @@ function boardRouteHandler(getSettings) {
 function surfaceRouteHandler(getSettings, hooks) {
   return async (req, res) => {
     const settings = getSettings()
-    if ((req.method || 'GET').toUpperCase() === 'POST') {
+    const url = new URL(req.url || '/', 'http://127.0.0.1')
+    const posted = (req.method || 'GET').toUpperCase() === 'POST'
+    // The chip speaks for one session; a string id plus a boolean toggles that session's gate.
+    let viewSession = url.searchParams.get('session') || null
+    let gateChanged = false
+    if (posted) {
       const body = await readJsonBody(req)
+      if (typeof body.session === 'string' && body.session && typeof body.enabled === 'boolean') {
+        setSessionEnabled(settings, body.session, body.enabled)
+        viewSession = body.session
+        gateChanged = true
+      }
       let patch = null
       if (typeof body.surface === 'string' && SURFACES[body.surface]) patch = SURFACES[body.surface]
       else if (Array.isArray(body.allow)) patch = { enabled: body.enabled !== false, allow: body.allow.map(String) }
-      if (!patch) return sendJson(res, 400, { ok: false, error: 'body must be {"surface":"off|plan|port|all"} or {"allow":[...]}' })
-      writeSurface(settings, patch)
+      if (!patch && !gateChanged) {
+        return sendJson(res, 400, { ok: false, error: 'body must be {"surface":"off|plan|hot|port|all"}, {"allow":[...]} or {"session":"<id>","enabled":true|false}' })
+      }
+      if (patch) writeSurface(settings, patch)
     }
     const applied = await hooks.applySurface()
-    sendJson(res, 200, { ok: true, ...readSurface(settings), mcp: applied, mcpTools: hooks.registryCounts() })
+    sendJson(res, 200, { ok: true, ...readSurface(settings), mcp: applied, mcpTools: hooks.registryCounts(), ...gateView(settings, viewSession, applied.visible) })
+  }
+}
+
+/**
+ * What one session is actually handed. The surface is process-wide; the gate is per session, so a
+ * page or a chip that only shows `visible` is telling every session the same story about a number
+ * that now differs per session.
+ */
+function gateView(settings, sessionId, visible) {
+  const id = sessionId ? String(sessionId) : null
+  const gated = settings.sessionScopedTools !== false
+  const enabled = id ? isSessionEnabled(settings, id) : false
+  return {
+    session: { id, enabled, gated },
+    admitted: !gated || enabled ? visible : 0,
   }
 }
 

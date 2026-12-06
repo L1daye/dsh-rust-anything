@@ -117,7 +117,7 @@ window.__ModuleLoader__.load({
         doctorOff: '未运行',
         surface: '工具面',
         surfaceShort: '工具面',
-        surfaceHint: '决定这一轮对话里 mcp__rust_anything__* 有多少个工具',
+        surfaceHint: '档位决定进程里注册多少工具；某个会话能不能用，由输入框左侧 chip 里的会话开关决定',
         board: '端口看板',
         boardHint: '由 rust-anything map --json 生成，只读',
         boardEmpty: '还没有端口：先在项目里跑 analyze，或者让 agent 分析这个仓库',
@@ -132,6 +132,10 @@ window.__ModuleLoader__.load({
         port: '移植',
         all: '全部',
         custom: '自定义',
+        sessionOn: '本会话已开',
+        sessionOff: '本会话未开',
+        enableHere: '在本会话开启',
+        disableHere: '在本会话关闭',
         error: '出错了',
       },
       en: {
@@ -185,7 +189,7 @@ window.__ModuleLoader__.load({
         doctorOff: 'not run',
         surface: 'Tool surface',
         surfaceShort: 'tools',
-        surfaceHint: 'How many mcp__rust_anything__* tools this session carries',
+        surfaceHint: 'The tier decides how many tools are registered; the chip left of the composer decides whether a given session gets them',
         board: 'Port board',
         boardHint: 'From rust-anything map --json; read-only',
         boardEmpty: 'No port yet: run analyze in the project, or ask the agent to analyze this repo',
@@ -200,6 +204,10 @@ window.__ModuleLoader__.load({
         port: 'Port',
         all: 'All',
         custom: 'Custom',
+        sessionOn: 'on here',
+        sessionOff: 'off here',
+        enableHere: 'Enable in this session',
+        disableHere: 'Disable in this session',
         error: 'error',
       },
     }
@@ -255,48 +263,64 @@ window.__ModuleLoader__.load({
       return s.custom
     }
 
-    function SurfaceChip() {
+    function SurfaceChip(props) {
       // A throwing slot render disappears silently in the host; show the reason instead.
       try {
-        return SurfaceChipInner() 
+        return SurfaceChipInner(props)
       } catch (error) {
         return h('span', { style: { fontSize: '11px', color: '#e06060' } }, 'RA: ' + String(error && error.message ? error.message : error))
       }
     }
 
-    function SurfaceChipInner() {
+    function SurfaceChipInner(props) {
       const [, s] = useStrings()
+      // This is a session slot: the host hands it the session it is drawn in. The tool surface is
+      // process-wide but the gate is per session, so the chip asks about *that* session instead of
+      // showing every session the same number.
+      const sessionId = props && props.sessionId ? String(props.sessionId) : ''
+      const query = sessionId ? `?session=${encodeURIComponent(sessionId)}` : ''
       const [state, setState] = React.useState(null)
       const [open, setOpen] = React.useState(false)
-      const load = React.useCallback((force = false) => {
-        getJson(SURFACE_ROUTE).then((body) => setState(body)).catch(() => setState({ surface: 'unknown' }))
-      }, [])
+      const load = React.useCallback(() => {
+        getJson(SURFACE_ROUTE + query).then((body) => setState(body)).catch(() => setState({ surface: 'unknown' }))
+      }, [query])
       React.useEffect(() => {
         load()
         const timer = setInterval(load, 20_000)
         return () => clearInterval(timer)
       }, [load])
       const surface = state && state.surface ? state.surface : 'all'
-      const tools = state && state.mcpTools ? state.mcpTools : null
+      const gate = state && state.session ? state.session : null
+      const total = state && state.mcpTools && Number.isFinite(state.mcpTools.total) ? state.mcpTools.total : null
+      const admitted = state && Number.isFinite(state.admitted) ? state.admitted : 0
+      const closed = Boolean(gate && gate.gated && !gate.enabled)
       const pick = (tier) => {
         setOpen(false)
-        postJson(SURFACE_ROUTE, { surface: tier }).then((body) => setState(body)).catch(() => {})
+        postJson(SURFACE_ROUTE + query, { surface: tier }).then((body) => setState(body)).catch(() => {})
+      }
+      const toggleGate = () => {
+        setOpen(false)
+        if (!sessionId) return
+        postJson(SURFACE_ROUTE + query, { session: sessionId, enabled: closed }).then((body) => setState(body)).catch(() => {})
       }
       return h('div', { className: 'dsh-ra-chip-wrap' },
         h('button', {
           type: 'button',
           // Same visual language as the tier buttons in the environment card: the active tier is an
           // accent-tinted chip, "off" is muted — a bare outline here read as decoration.
-          className: `dsh-ra-chip${surface === 'off' ? ' is-off' : ' is-on'}${open ? ' is-open' : ''}`,
-          title: s.surfaceHint,
+          className: `dsh-ra-chip${closed || surface === 'off' ? ' is-off' : ' is-on'}${open ? ' is-open' : ''}`,
+          title: closed ? `${s.surfaceHint} — ${s.sessionOff}` : s.surfaceHint,
           onClick: () => setOpen((value) => !value),
         },
         h('span', { className: 'dsh-ra-chip-dot', 'aria-hidden': 'true' }),
         h('span', { className: 'dsh-ra-chip-label' }, s.surfaceShort),
-        h('span', { className: 'dsh-ra-chip-tier' }, tierLabel(surface, s)),
-        tools ? h('span', { className: 'dsh-ra-chip-count' }, `${tools.visible}/${tools.total}`) : null,
+        h('span', { className: 'dsh-ra-chip-tier' }, closed ? s.sessionOff : tierLabel(surface, s)),
+        h('span', { className: 'dsh-ra-chip-count' }, `${admitted}/${total === null ? '?' : total}`),
         h('span', { className: `dsh-ra-caret${open ? ' is-open' : ''}`, 'aria-hidden': 'true' }, '▾')),
         open ? h('div', { className: 'dsh-ra-menu' },
+          gate && gate.gated
+            ? h('button', { type: 'button', className: 'dsh-ra-menu-item is-gate', onClick: toggleGate }, closed ? s.enableHere : s.disableHere)
+            : null,
           TIERS.map((tier) => h('button', {
             key: tier,
             type: 'button',
@@ -707,6 +731,7 @@ window.__ModuleLoader__.load({
   border: 0; background: transparent; color: inherit; cursor: pointer; }
 .dsh-ra-menu-item:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 .dsh-ra-menu-item.is-on { background: color-mix(in srgb, var(--dsh-accent, #e2862a) 20%, transparent); }
+.dsh-ra-menu-item.is-gate { margin-bottom: 4px; padding-bottom: 6px; font-weight: 600; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 6px 6px 0 0; }
 `
 
     // The composer chip already reports its own failure; the page needs the same, otherwise a render
@@ -727,6 +752,9 @@ window.__ModuleLoader__.load({
 
     function RustPage() {
       const [, s] = useStrings()
+      // This panel is mounted on the root-scoped `main` slot, which carries no Session: the tier is
+      // process-wide, so this page reports it as such and points at the chip for the per-session
+      // switch. The chip is a `conversation.input.left` occupant and does know its session.
       const [status, setStatus] = React.useState(null)
       const [board, setBoard] = React.useState(null)
       const [surface, setSurface] = React.useState(null)

@@ -2,7 +2,7 @@
 
 把 [rust-anything](https://github.com/erkamyaman/rust-anything) 的「一块一块移植到 Rust」工作流接进 DeepSeek Harness：CLI 的 MCP 工具随版本自动适配（5.0.1 下 24 个），另有 5 个 `ra_*` 宿主工具、一块移植看板和一个环境安装器。
 
-> **状态 `0.1.8`，仅 Windows。** 在 DSH `0.2.2-rc.3`（端到端）与 `0.2.2-rc.1`（主机半、路由、skill 注册）上验证。
+> **状态 `0.1.9`，仅 Windows。** 在 DSH `0.2.2-rc.3`（端到端）与 `0.2.2-rc.1`（主机半、路由、skill 注册）上验证。
 >
 > **工具默认不对任何会话开放。** 装完要先在一个会话里发 `/rust-anything on`，否则你只会看到页面和一个 `0/0` 的 chip——这是设计，不是故障。
 
@@ -84,6 +84,7 @@ MCP: "rust_anything" -> mcp__rust_anything__* running (server 5.x.y)
 - 状态写在 `<安装根>/sessions.json`，恢复同一个会话时开关还在；最多记 500 个会话，超出按最近使用淘汰。
 - 开关在下一次模型步生效——Harness 每一步开始时解析一次工具集，所以既不用重启，也不用重新注册。
 - 系统提示里那段 MCP 工作流说明跟着同一个开关走：没开启的会话不会被告知存在这些工具。
+- chip 和页面卡片也能直接切：chip 菜单第一项就是「在本会话开启 / 关闭」，不用记命令。
 - 想退回「所有会话都可见」，在 `cordis.patch.yml` 里设 `sessionScopedTools: false`。
 
 为什么用命令而不是工具来开：开关键本身不能是工具——要能被任何会话调用，它就必须全局注册，而那正是这个开关要消掉的东西。
@@ -145,7 +146,7 @@ MCP 侧的工具**不在这里维护名单**：`port` 与 `all` 放行服务器 
 
 四张卡片：**状态**（CLI / MCP / skill / 版本 / doctor 汇总）、**环境与依赖**（逐项绿黄红点 + 修复按钮 + 停止按钮 + 实时日志）、**移植看板**（unit 列表、fallback 比例、录制数、最近 diff）、**工具面**（档位按钮）。页面自带中英文切换。
 
-管理接口一律 **每进程随机 token + 回环 Host/Origin 围栏**，token 落盘在 `plugins-data/rust-anything/http.token`（`0600`）。页面没有会话上下文，所以它显示的工具计数是**注册数**，不是本会话准入数——哪个会话开了，只有 `ra_status` 的 `session:` 行说得准。
+管理接口一律 **每进程随机 token + 回环 Host/Origin 围栏**，token 落盘在 `plugins-data/rust-anything/http.token`（`0600`）。输入框左侧的 chip 属于**当前会话**，它显示的就是本会话的开关与准入工具数；侧栏这个页面挂在全局面板上、没有会话上下文，所以显示的是进程级档位——两者不是一回事。
 
 ## 环境安装
 
@@ -195,7 +196,7 @@ MCP 侧的工具**不在这里维护名单**：`port` 与 `all` 放行服务器 
 
 ```powershell
 cd dsh-rust-anything
-npm test     # selftest + clienttest + hosttest + installtest，共 224 条断言
+npm test     # selftest + clienttest + hosttest + installtest，共 231 条断言
 ```
 
 四套测试不装 DSH：用假 MCP server 与桩 ctx 覆盖工具注册、会话闸门、五档切换、路由鉴权、后台任务、参数校验、路径规范化；安装器测试在临时 DSH home 上真跑 `install.ps1`（干跑决策、真实安装、`.bak` 保留、`-Uninstall` 回滚）。
